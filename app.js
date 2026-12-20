@@ -112,8 +112,8 @@ async function loadWx(a) {
   const box = document.getElementById("wx-" + a.n.replace(/\W/g, ""));
   if (box) box.innerHTML = '<p class="est">Loading conditions…</p>';
   const [la, lo] = a.p;
-  const fu = `https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=kn&timezone=Pacific%2FAuckland&forecast_days=3`;
-  const mu = `https://marine-api.open-meteo.com/v1/marine?latitude=${la}&longitude=${lo}&hourly=wave_height,swell_wave_height,swell_wave_direction,swell_wave_period,sea_level_height_msl,ocean_current_velocity,ocean_current_direction&timezone=Pacific%2FAuckland&forecast_days=3&cell_selection=sea`;
+  const fu = `https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=kn&timezone=GMT&forecast_days=3`;
+  const mu = `https://marine-api.open-meteo.com/v1/marine?latitude=${la}&longitude=${lo}&hourly=wave_height,swell_wave_height,swell_wave_direction,swell_wave_period,sea_level_height_msl,ocean_current_velocity,ocean_current_direction&timezone=GMT&forecast_days=3&cell_selection=sea`;
   try {
     const [f, m] = await Promise.all([fetch(fu).then(r => { if (!r.ok) throw 0; return r.json(); }), fetch(mu).then(r => r.ok ? r.json() : null).catch(() => null)]);
     wx[a.n] = { t: Date.now(), f: f.hourly, m: m?.hourly || null };
@@ -131,7 +131,7 @@ function tides(times, lvl) {
 }
 function wxHtml(a, w) {
   const f = w.f, m = w.m, now = Date.now(), age = Math.round((now - w.t) / 36e5);
-  const T = f.time.map(s => new Date(s + ":00+13:00").getTime());
+  const T = f.time.map(s => new Date(s + ":00Z").getTime());
   let i0 = T.findIndex(x => x >= now - 18e5); if (i0 < 0) i0 = T.length - 1;
   const dayFmt = new Intl.DateTimeFormat("en-NZ", { weekday: "short", hour: "numeric", timeZone: "Pacific/Auckland" });
   const cur = `<p class="now"><b>${f.time[i0] ? "Now" : "Last"}:</b> wind ${card8(f.wind_direction_10m[i0])} ${Math.round(f.wind_speed_10m[i0])} kn, gusts ${Math.round(f.wind_gusts_10m[i0])}${m && m.swell_wave_height?.[i0] != null ? ` · swell ${m.swell_wave_height[i0].toFixed(1)} m from ${card8(m.swell_wave_direction[i0])}, ${Math.round(m.swell_wave_period[i0])} s` : ""}</p>
@@ -141,8 +141,8 @@ function wxHtml(a, w) {
   }
   let tide = "";
   if (m?.sea_level_height_msl?.some(x => x != null)) {
-    const tt = tides(m.time, m.sea_level_height_msl).filter(x => new Date(x[1] + ":00+13:00").getTime() >= now - 36e5).slice(0, 6);
-    tide = `<p class="now"><b>Tides (indicative):</b> ${tt.map(([k, s, h]) => `${k} ${dayFmt.format(new Date(s + ":00+13:00"))} (${h.toFixed(1)} m)`).join(" · ") || "no turning points in range"}</p><p class="est">From an 8 km model grid: times can be well out inside harbours. Check LINZ tide tables.</p>`;
+    const tt = tides(m.time, m.sea_level_height_msl).filter(x => new Date(x[1] + ":00Z").getTime() >= now - 36e5).slice(0, 6);
+    tide = `<p class="now"><b>Tides (indicative):</b> ${tt.map(([k, s, h]) => `${k} ${dayFmt.format(new Date(s + ":00Z"))} (${h.toFixed(1)} m)`).join(" · ") || "no turning points in range"}</p><p class="est">From an 8 km model grid: times can be well out inside harbours. Check LINZ tide tables.</p>`;
   }
   return cur + tide + `<div class="scroll"><table><thead><tr><th>Time</th><th>Wind kn</th><th>Gust</th>${m ? "<th>Waves m</th><th>Swell</th><th>Current</th>" : ""}</tr></thead><tbody>${rows}</tbody></table></div>
     <p class="est">Loaded ${age < 1 ? "just now" : age + " h ago"}${age >= 6 ? " — tap Conditions again for a fresh forecast" : ""}. Wind direction is where it blows from. Data: Open-Meteo.</p>`;
@@ -194,7 +194,7 @@ async function open3d(a) {
     const px = cx.getImageData(0, 0, cv.width, cv.height).data, G = 192, step = cv.width / G, H = new Float32Array(G * G);
     for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) { const o = ((Math.floor(j * step) * cv.width) + Math.floor(i * step)) * 4; let h = px[o] * 256 + px[o + 1] + px[o + 2] / 256 - 32768; if (h > 700 || h < -500) h = NaN; H[j * G + i] = h; }
     for (let k = 0; k < H.length; k++) if (isNaN(H[k])) { const n = [H[k - 1], H[k + 1], H[k - G], H[k + G]].filter(v => v != null && !isNaN(v)); H[k] = n.length ? n.reduce((s, v) => s + v, 0) / n.length : 0; }
-    const lat = a.p[0] * Math.PI / 180, km = 40075 * Math.cos(lat) / 2 ** Z * N, ex = 2.2;
+    for (let j = 1; j < G - 1; j++) for (let i = 1; i < G - 1; i++) { const k = j * G + i, nb = [H[k - 1], H[k + 1], H[k - G], H[k + G]], m = Math.max(...nb); if (H[k] > m + 60) H[k] = nb.reduce((s, x) => s + x, 0) / 4; } const lat = a.p[0] * Math.PI / 180, km = 40075 * Math.cos(lat) / 2 ** Z * N, ex = 2.2;
     build3d(H, G, km, ex, (fx - (tx - 1)) / N, (fy - (ty - 1)) / N, a);
     $("v3dmsg").textContent = "Drag to turn, pinch to zoom. Height ×" + ex + ". The pin is the bay.";
   } catch (e) { $("v3dmsg").textContent = "Couldn't load the terrain. You need signal the first time you open the 3D view for an area."; }
@@ -209,8 +209,8 @@ function build3d(H, G, km, ex, u, v, a) {
   const geo = new THREE.PlaneGeometry(km, km, G - 1, G - 1); geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), cl = new THREE.Color();
   for (let k = 0; k < pos.count; k++) { const h = H[k]; pos.setY(k, (h > 0 ? h : Math.max(h, -60) * 0.3) / 1000 * ex);
-    if (h <= 0) cl.setRGB(dark ? 0.1 : 0.55, dark ? 0.25 : 0.75, dark ? 0.4 : 0.9).lerp(new THREE.Color(dark ? 0x081420 : 0x3d7fb0), Math.min(1, -h / 60));
-    else if (h < 8) cl.setRGB(0.93, 0.87, 0.66); else { const t = Math.min(1, h / 600); cl.setRGB(0.32 + 0.3 * t, 0.5 - 0.1 * t, 0.28 + 0.1 * t); }
+    if (h <= 1.5) cl.setRGB(dark ? 0.1 : 0.55, dark ? 0.25 : 0.75, dark ? 0.4 : 0.9).lerp(new THREE.Color(dark ? 0x081420 : 0x3d7fb0), Math.min(1, -h / 60));
+    else if (h < 6) cl.setRGB(0.93, 0.87, 0.66); else { const t = Math.min(1, h / 600); cl.setRGB(0.32 + 0.3 * t, 0.5 - 0.1 * t, 0.28 + 0.1 * t); }
     col.set([cl.r, cl.g, cl.b], k * 3); }
   geo.setAttribute("color", new THREE.BufferAttribute(col, 3)); geo.computeVertexNormals();
   scene.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true })));
