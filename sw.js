@@ -9,7 +9,7 @@ async function trim(cache, max) { const ks = await cache.keys(); for (let i = 0;
 self.addEventListener("fetch", e => {
   const u = new URL(e.request.url);
   if (e.request.method !== "GET") return;
-  if (u.hostname === "upload.wikimedia.org" || u.hostname === "tile.openstreetmap.org" || u.hostname.endsWith("elevation-tiles-prod") || u.pathname.includes("/elevation-tiles-prod/")) {
+  if (u.hostname.endsWith("wikimedia.org") && u.hostname !== "commons.wikimedia.org" || u.hostname === "tile.openstreetmap.org" || u.hostname.endsWith("elevation-tiles-prod") || u.pathname.includes("/elevation-tiles-prod/")) {
     e.respondWith(caches.open("anchor-tiles").then(async c => { const hit = await c.match(e.request); if (hit) return hit;
       const r = await fetch(e.request); if (r.ok || r.type === "opaque") { c.put(e.request, r.clone()); trim(c, 4000); } return r; }));
     return;
