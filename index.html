@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Anchorage planner</title>
+<meta name="theme-color" content="#b0136e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f8fb,#0b1620);--sea:light-dark(#dcecf6,#10263a);--land:light-dark(#efdfa9,#3b3420);--coast:light-dark(#8a7a45,#8b7d52);--ink:light-dark(#10202c,#e4edf3);--mut:light-dark(#4a5d6b,#9db0bd);--card:light-dark(#fff,#132331);--line:light-dark(#cfdde7,#22394c);--mag:light-dark(#b0136e,#ff6fbf);--onmag:light-dark(#fff,#2a0418);--ok:light-dark(#11704a,#5fd39b);--bad:light-dark(#b3261e,#ff8a80);--warn:light-dark(#fff1d6,#3a2a0e)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.1;margin:0;font-stretch:condensed}
+a{color:var(--mag)}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--mag);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+header{padding:16px 0 6px}
+header h1{font-size:clamp(30px,6vw,44px)}
+header p{margin:4px 0 0;color:var(--mut);max-width:70ch}
+#net{display:inline-block;font-size:13px;font-weight:600;padding:2px 10px;border-radius:10px;margin-top:6px}
+.ctl{display:grid;gap:10px;padding-block:8px 12px}
+label{display:block;font-weight:600;font-size:14px;color:var(--mut);margin-bottom:4px}
+select{width:100%;min-height:46px;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.winds{display:flex;flex-wrap:wrap;gap:6px}
+.winds button{min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:22px;background:var(--card);font-weight:600;padding:0 10px;cursor:pointer}
+.winds button[aria-pressed=true]{background:var(--mag);border-color:var(--mag);color:var(--onmag)}
+.main{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.main{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}.ctl{grid-template-columns:1fr 1fr}}
+#map{height:min(62vh,560px);border:1px solid var(--line);border-radius:14px;background:var(--sea)}
+.leaflet-container{font:inherit}
+.mapnote{margin:6px 2px 0;font-size:13px;color:var(--mut)}
+.mapnote button,.lnk{border:0;background:none;color:var(--mag);font:inherit;font-weight:600;text-decoration:underline;padding:4px 0;cursor:pointer}
+.res h2{font-size:26px}
+.sum{color:var(--mut);margin:2px 0 8px}
+#sort{margin-bottom:10px}
+.list{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.list>li{border-bottom:1px solid var(--line)}
+.row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;text-align:start;background:none;border:0;padding:10px 2px;cursor:pointer;min-height:56px}
+.dot{width:14px;height:14px;border-radius:50%;border:2px solid var(--card);box-shadow:0 0 0 1px var(--line)}
+.nm b{display:block;font-weight:600}
+.nm>span{display:block;margin-top:2px}
+.dist{font-variant-numeric:tabular-nums;font-weight:600;text-align:end;white-space:nowrap}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:1px 8px;border-radius:10px;margin-inline-end:4px}
+.t-ok{color:var(--ok);border:1px solid currentColor}.t-bad{color:var(--bad);border:1px solid currentColor}.t-unk{color:var(--mut);border:1px solid currentColor}.t-cau{background:var(--mag);color:var(--onmag)}
+.det{padding:4px 2px 14px 26px;font-size:15px}
+.det dl{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:4px 10px;margin:6px 0}
+.det dt{color:var(--mut)}.det dd{margin:0}
+.cau{background:var(--warn);border-radius:8px;padding:8px 10px;margin:8px 0}
+.est{font-size:14px;color:var(--mut);margin:4px 0}
+.ashore{border-top:1px solid var(--line);margin-top:8px;padding-top:8px}.ashore ul{margin:4px 0;padding-inline-start:20px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.btn{min-height:44px;border:1px solid var(--mag);border-radius:22px;background:var(--card);color:var(--mag);font-weight:600;padding:0 16px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+.btn.fill{background:var(--mag);color:var(--onmag)}
+.wx{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+.wx .scroll{overflow-x:auto}
+.wx table{border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.wx th,.wx td{padding:4px 7px;text-align:end;border-bottom:1px solid var(--line)}
+.wx th:first-child,.wx td:first-child{text-align:start}
+.wx .now{font-size:15px;margin:6px 0}
+.arr{display:inline-block}
+.info{padding-block:28px 40px}
+.info h2{font-size:26px;margin-bottom:8px}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.box h3{font-size:21px;margin-bottom:6px}.box p{margin:6px 0}.box ul{margin:6px 0;padding-inline-start:20px}
+.fine{font-size:14px;color:var(--mut)}
+#v3d{position:fixed;inset:0;z-index:2000;background:var(--bg);display:none;flex-direction:column}
+#v3d.on{display:flex}
+#v3d header{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line)}
+#v3d h2{font-size:20px;flex:1}
+#v3d canvas{flex:1;display:block;width:100%;touch-action:none}
+#v3dmsg{position:absolute;top:70px;left:12px;right:12px;font-size:14px;color:var(--mut)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<h1>Anchorage planner</h1>
+<p>Hauraki Gulf to the Bay of Islands. Pick where you're heading and the wind; the list shows the bays on the map, with shelter, caulerpa rules, what's ashore and live conditions when you have signal.</p>
+<span id="net"></span>
+</div></header>
+
+<div class="wrap ctl">
+ <div><label for="dest">Heading to</label><select id="dest"></select></div>
+ <div><label id="wl">Wind from</label><div class="winds" id="winds" role="group" aria-labelledby="wl"></div></div>
+ <div><label id="sl">Swell from</label><div class="winds" id="swell" role="group" aria-labelledby="sl"></div></div>
+</div>
+
+<div class="wrap main">
+ <div>
+  <div id="map" role="application" aria-label="Map of anchorages"></div>
+  <p class="mapnote">The list shows the bays in view. Map tiles you've looked at are kept for offline use; with no tiles, a rough outline shows instead. Not for navigation. <button id="pinhere">Plan from map centre</button></p>
+ </div>
+ <section class="res" aria-live="polite">
+  <h2 id="rtitle">Bays in view</h2>
+  <p class="sum" id="rsum"></p>
+  <div class="winds" id="sort" role="group" aria-label="Sort the list"><button type="button" data-s="az">A to Z</button><button type="button" data-s="best">Best shelter first</button></div>
+  <ul class="list" id="list"></ul>
+ </section>
+</div>
+
+<section class="wrap info">
+ <h2>Before you go</h2>
+ <div class="grid">
+  <div class="box"><h3>Get it ready for no signal</h3>
+   <p>With signal, browse the map over the areas you'll visit, open the 3D view and load conditions for your main bays. All of that is kept on this phone for when you're out of coverage.</p>
+   <div class="btns"><button class="btn" id="gpx">Save markers for Navionics</button></div>
+   <p class="fine" id="gpxnote">Saves the bays near your destination as a GPX file. In Navionics, import it to see them as markers.</p></div>
+  <div class="box"><h3>Caulerpa rules</h3>
+   <p>Anchoring is banned or limited at Te Hauturu-o-Toi, Te Rāwhiti Inlet, and parts of Aotea, Waiheke and Ahuahu. Zones change: check the current maps the day you leave.</p>
+   <p><a href="https://www.biosecurity.govt.nz/caulerpa">biosecurity.govt.nz/caulerpa</a></p></div>
+  <div class="box"><h3>About the conditions</h3>
+   <p>Wind, waves, swell, tides and currents come from Open-Meteo's forecast models. Tides and currents are worked out on an 8 km grid, so inside harbours and passages they are indicative only. Use LINZ tide tables and your charts for navigation.</p>
+   <p><a href="https://www.metservice.com/marine">MetService marine</a> · <a href="https://www.linz.govt.nz/products-services/tides-and-tidal-streams/tide-predictions">LINZ tide predictions</a></p></div>
+  <div class="box"><h3>Where the notes come from</h3>
+   <ul>
+    <li><a href="https://www.nrc.govt.nz/media/pvelasea/scheduleofcruisingboatdestinationsinnorthland.pdf">Schedule of cruising boat destinations in Northland</a>, AYBA for Northland Regional Council, 2014.</li>
+    <li>DOC pages for Kawau Island and the Mokohinau Islands; Rotoroa Island Trust; Boating NZ.</li>
+    <li>Other Hauraki Gulf notes are estimates, marked on each bay. All positions are approximate.</li>
+   </ul>
+   <p class="fine">Map © OpenStreetMap contributors. Elevation: Mapzen Terrain Tiles (AWS Open Data). Weather data by <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0). Outline: Natural Earth.</p></div>
+ </div>
+</section>
+
+<div id="v3d" role="dialog" aria-modal="true" aria-labelledby="v3dt">
+ <header><h2 id="v3dt">3D view</h2><button class="btn" id="v3dclose">Close</button></header>
+ <p id="v3dmsg"></p>
+ <canvas id="v3dc"></canvas>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

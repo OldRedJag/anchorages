@@ -1,0 +1,232 @@
+"use strict";
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const PTS = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
+const WIND8 = ["N","NE","E","SE","S","SW","W","NW"];
+const R_NM = 3440.065, RANGE = 10;
+const WALKS = "https://claude.ai/artifact/9PanerVZHxdKvrbv7Pbi78";
+const store = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+
+// ---- shelter text -> set of 16-point indexes, or null if unknown
+const idx = s => PTS.indexOf(s);
+const arc = (a, b) => { const out = [], cw = (b - a + 16) % 16, ccw = (a - b + 16) % 16, step = cw <= ccw ? 1 : -1; for (let i = a; ; i = (i + step + 16) % 16) { out.push(i); if (i === b) break; } return out; };
+function shelter(t) {
+  t = (t || "").trim(); if (!t) return null;
+  if (t === "All") return new Set(PTS.map((_, i) => i));
+  const m = t.match(/^All but (\w+)$/);
+  if (m) { const x = idx(m[1]); return new Set(PTS.map((_, i) => i).filter(i => Math.min((i - x + 16) % 16, (x - i + 16) % 16) > 1)); }
+  const parts = t.split("-").map(idx); if (parts.some(p => p < 0)) return null;
+  if (parts.length === 1) { const x = parts[0]; return new Set([(x + 15) % 16, x, (x + 1) % 16]); }
+  const s = new Set(); for (let i = 0; i < parts.length - 1; i++) arc(parts[i], parts[i + 1]).forEach(v => s.add(v)); return s;
+}
+for (const a of ANCH) a.set = shelter(a.sh);
+const hav = (p, q) => { const r = Math.PI / 180, dl = (q[0] - p[0]) * r, dn = (q[1] - p[1]) * r; const h = Math.sin(dl / 2) ** 2 + Math.cos(p[0] * r) * Math.cos(q[0] * r) * Math.sin(dn / 2) ** 2; return 2 * R_NM * Math.asin(Math.sqrt(h)); };
+const brg = (p, q) => { const r = Math.PI / 180, y = Math.sin((q[1] - p[1]) * r) * Math.cos(q[0] * r), x = Math.cos(p[0] * r) * Math.sin(q[0] * r) - Math.sin(p[0] * r) * Math.cos(q[0] * r) * Math.cos((q[1] - p[1]) * r); return (Math.atan2(y, x) / r + 360) % 360; };
+const card = d => PTS[Math.round(((d % 360) + 360) % 360 / 22.5) % 16];
+const card8 = d => WIND8[Math.round(((d % 360) + 360) % 360 / 45) % 8];
+const gmap = p => "https://www.google.com/maps/search/?api=1&query=" + p[0] + "," + p[1];
+
+// ---- state
+const state = Object.assign({ dest: "Port Fitzroy (Kaiaraara Bay)", wind: "SW", swell: "None", sort: "az", pin: null }, store.get("anchor-plan", {}), { open: null });
+const save = () => store.set("anchor-plan", { dest: state.dest, wind: state.wind, swell: state.swell, sort: state.sort, pin: state.pin, view: state.view });
+const wx = store.get("anchor-wx", {}); // bay name -> {t, h:{...}}
+
+const opts = [...ANCH.map(a => a.n), ...PLACES.map(p => p.n)].sort((a, b) => a.localeCompare(b));
+$("dest").innerHTML = '<option value="__pin">Map pin</option>' + opts.map(n => `<option>${esc(n)}</option>`).join("");
+const destPos = () => state.dest === "__pin" && state.pin ? state.pin : (ANCH.find(a => a.n === state.dest) || PLACES.find(p => p.n === state.dest) || ANCH[0]).p;
+$("winds").innerHTML = ["Any", ...WIND8].map(w => `<button type="button" data-w="${w}">${w}</button>`).join("");
+$("swell").innerHTML = ["None", ...WIND8].map(w => `<button type="button" data-w="${w}">${w}</button>`).join("");
+
+const verdict = a => {
+  if (a.noAnchor) return { k: "bad", t: "No anchoring" };
+  if (state.wind === "Any") return { k: "unk", t: a.sh ? "Shelter " + a.sh : "Check guide" };
+  if (!a.set) return { k: "unk", t: "Check guide" };
+  return a.set.has(idx(state.wind)) ? { k: "ok", t: "Sheltered" } : { k: "bad", t: "Exposed" };
+};
+const colour = v => getComputedStyle(document.body).getPropertyValue(v.k === "ok" ? "--ok" : v.k === "bad" ? "--bad" : "--mut").trim() || "#888";
+const rank = r => (r.a.noAnchor || (CAU[r.a.cau]?.lvl === 3) ? 3 : r.v.k === "ok" ? 0 : r.v.k === "unk" ? 1 : 2);
+
+// ---- map
+const map = L.map("map", { zoomControl: true, attributionControl: true, worldCopyJump: false });
+const outline = L.layerGroup().addTo(map);
+fetch("coast.json").then(r => r.json()).then(rings => {
+  L.polygon(rings.map(r => r.map(([lo, la]) => [la, lo])), { color: "#8a7a45", weight: 1, fillColor: "#efdfa9", fillOpacity: 1, interactive: false }).addTo(outline);
+}).catch(() => {});
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 17, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+const ring = L.circle(destPos(), { radius: RANGE * 1852, color: "#b0136e", weight: 2, dashArray: "6 5", fill: false, interactive: false }).addTo(map);
+const markers = new Map();
+for (const a of ANCH) {
+  const m = L.circleMarker(a.p, { radius: 8, weight: 2, color: "#fff", fillOpacity: 1 }).addTo(map);
+  m.bindTooltip(a.n.replace(/ \(.*\)$/, ""), { direction: "right", offset: [8, 0] });
+  m.on("click", () => { state.open = a.n; drawList(); paint(); document.querySelector(`.row[data-n="${CSS.escape(a.n)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }); });
+  markers.set(a.n, m);
+}
+function paint() {
+  for (const a of ANCH) { const m = markers.get(a.n), v = verdict(a), sel = state.open === a.n; m.setStyle({ fillColor: colour(v), radius: sel ? 11 : 8, color: sel ? "#10202c" : "#fff" }); if (sel) m.bringToFront(); }
+  ring.setLatLng(destPos());
+  const z = map.getZoom(); for (const a of ANCH) { const t = markers.get(a.n).getTooltip(); if (z >= 12) markers.get(a.n).openTooltip(); else markers.get(a.n).closeTooltip(); }
+}
+if (state.view) map.setView(state.view.c, state.view.z); else map.setView(destPos(), 11);
+let t = 0; map.on("moveend", () => { state.view = { c: map.getCenter(), z: map.getZoom() }; save(); clearTimeout(t); t = setTimeout(() => { drawList(); paint(); }, 100); });
+
+// ---- list
+function nearby() {
+  const b = map.getBounds(), d = destPos();
+  return ANCH.filter(a => b.contains(a.p)).map(a => ({ a, d: hav(d, a.p), b: brg(d, a.p), v: verdict(a) }))
+    .sort((x, y) => state.sort === "best" ? rank(x) - rank(y) || x.d - y.d : x.a.n.localeCompare(y.a.n));
+}
+const ASH = typeof ASHORE === "object" ? ASHORE : {};
+const srcName = a => ({ nrc: "Northland schedule (AYBA/NRC, 2014)", doc: "DOC", trust: "Rotoroa Island Trust", bnz: "Boating NZ" }[a.src] || "Estimate. Check the Akarana handbook");
+function row({ a, d, b, v }) {
+  const c = CAU[a.cau], open = state.open === a.n, roll = state.swell !== "None" && !a.noAnchor && a.set && !a.set.has(idx(state.swell));
+  const tags = `<span class="tag t-${v.k}">${esc(v.t)}</span>${a.g ? `<span class="tag t-unk">Grade ${esc(a.g)}</span>` : ""}${roll ? `<span class="tag t-bad">May roll</span>` : ""}${c ? `<span class="tag t-cau">Caulerpa</span>` : ""}`;
+  let det = "";
+  if (open) {
+    const as = ASH[a.n];
+    det = `<div class="det">
+    ${c ? `<div class="cau"><b>Caulerpa:</b> ${esc(c.t)}</div>` : ""}
+    <dl><dt>Shelter from</dt><dd>${esc(a.sh || "Not in the source")}</dd><dt>Holding</dt><dd>${esc(a.h || "Not in the source")}</dd>
+    ${a.note ? `<dt>Notes</dt><dd>${esc(a.note)}</dd>` : ""}${roll ? `<dt>Swell</dt><dd>Open to ${esc(state.swell)}: a ${esc(state.swell)} swell may roll in. Rough guide only.</dd>` : ""}<dt>Source</dt><dd>${esc(srcName(a))}</dd></dl>
+    ${a.src === "est" ? `<p class="est">Shelter and holding here are estimates, not from a guide.</p>` : ""}<p class="est">Position is approximate.</p>
+    <div class="ashore"><b>Ashore</b>${as ? `<ul>${as.items.map(i => `<li>${esc(i)}</li>`).join("")}</ul>${as.v ? "" : `<p class="est">From general knowledge, not checked.</p>`}` : `<p class="est">Nothing recorded for this bay yet.</p>`}</div>
+    <div class="btns"><button class="btn fill" data-act="wx" data-n="${esc(a.n)}">Conditions</button><button class="btn" data-act="3d" data-n="${esc(a.n)}">3D view</button><a class="btn" href="${gmap(a.p)}">Google Maps</a>${a.walks ? `<a class="btn" href="${WALKS}">Fitzroy walks</a>` : ""}</div>
+    <div class="wx" id="wx-${esc(a.n.replace(/\W/g, ""))}">${wx[a.n] ? wxHtml(a, wx[a.n]) : ""}</div></div>`;
+  }
+  return `<li><button class="row" type="button" data-n="${esc(a.n)}" aria-expanded="${open}"><span class="dot" style="background:${colour(v)}"></span><span class="nm"><b>${esc(a.n)}</b><span>${tags}</span></span><span class="dist">${d < 0.3 ? "Here" : d.toFixed(1) + " nm<br><span style=\"font-weight:400;color:var(--mut)\">" + card(b) + "</span>"}</span></button>${det}</li>`;
+}
+function drawList() {
+  const rows = nearby(), name = state.dest === "__pin" ? "the map pin" : state.dest, ok = rows.filter(r => r.v.k === "ok").length;
+  $("rtitle").textContent = rows.length + " bay" + (rows.length === 1 ? "" : "s") + " in view";
+  $("rsum").textContent = (state.wind === "Any" ? "" : ok + " sheltered from a " + state.wind + " wind. ") + "Distances from " + name + ".";
+  $("list").innerHTML = rows.length ? rows.map(row).join("") : '<li style="padding:14px 2px;color:var(--mut)">No bays in view. Zoom out or move the map.</li>';
+  document.querySelectorAll("#winds button").forEach(b => b.setAttribute("aria-pressed", b.dataset.w === state.wind));
+  document.querySelectorAll("#swell button").forEach(b => b.setAttribute("aria-pressed", b.dataset.w === state.swell));
+  document.querySelectorAll("#sort button").forEach(b => b.setAttribute("aria-pressed", b.dataset.s === state.sort));
+  $("dest").value = state.dest;
+}
+
+// ---- conditions from Open-Meteo
+const arrow = deg => `<span class="arr" style="transform:rotate(${(deg + 180) % 360}deg)" aria-hidden="true">↑</span>`;
+async function loadWx(a) {
+  const box = document.getElementById("wx-" + a.n.replace(/\W/g, ""));
+  if (box) box.innerHTML = '<p class="est">Loading conditions…</p>';
+  const [la, lo] = a.p;
+  const fu = `https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=kn&timezone=Pacific%2FAuckland&forecast_days=3`;
+  const mu = `https://marine-api.open-meteo.com/v1/marine?latitude=${la}&longitude=${lo}&hourly=wave_height,swell_wave_height,swell_wave_direction,swell_wave_period,sea_level_height_msl,ocean_current_velocity,ocean_current_direction&timezone=Pacific%2FAuckland&forecast_days=3&cell_selection=sea`;
+  try {
+    const [f, m] = await Promise.all([fetch(fu).then(r => { if (!r.ok) throw 0; return r.json(); }), fetch(mu).then(r => r.ok ? r.json() : null).catch(() => null)]);
+    wx[a.n] = { t: Date.now(), f: f.hourly, m: m?.hourly || null };
+    for (const k of Object.keys(wx)) if (Date.now() - wx[k].t > 5 * 864e5) delete wx[k];
+    store.set("anchor-wx", wx);
+  } catch (e) {
+    if (box) box.innerHTML = (wx[a.n] ? wxHtml(a, wx[a.n]) : "") + '<p class="est">Couldn\'t load new conditions. You may have no signal.</p>';
+    return;
+  }
+  if (box) box.innerHTML = wxHtml(a, wx[a.n]);
+}
+function tides(times, lvl) {
+  const out = []; for (let i = 1; i < lvl.length - 1; i++) { const p = lvl[i - 1], c = lvl[i], n = lvl[i + 1]; if (c == null || p == null || n == null) continue;
+    if (c > p && c >= n) out.push(["High", times[i], c]); else if (c < p && c <= n) out.push(["Low", times[i], c]); } return out;
+}
+function wxHtml(a, w) {
+  const f = w.f, m = w.m, now = Date.now(), age = Math.round((now - w.t) / 36e5);
+  const T = f.time.map(s => new Date(s + ":00+13:00").getTime());
+  let i0 = T.findIndex(x => x >= now - 18e5); if (i0 < 0) i0 = T.length - 1;
+  const dayFmt = new Intl.DateTimeFormat("en-NZ", { weekday: "short", hour: "numeric", timeZone: "Pacific/Auckland" });
+  const cur = `<p class="now"><b>${f.time[i0] ? "Now" : "Last"}:</b> wind ${card8(f.wind_direction_10m[i0])} ${Math.round(f.wind_speed_10m[i0])} kn, gusts ${Math.round(f.wind_gusts_10m[i0])}${m && m.swell_wave_height?.[i0] != null ? ` · swell ${m.swell_wave_height[i0].toFixed(1)} m from ${card8(m.swell_wave_direction[i0])}, ${Math.round(m.swell_wave_period[i0])} s` : ""}</p>
+    <button class="lnk" data-act="use" data-n="${esc(a.n)}" data-w="${card8(f.wind_direction_10m[i0])}" data-s="${m && m.swell_wave_height?.[i0] > 0.3 ? card8(m.swell_wave_direction[i0]) : "None"}">Use this wind${m ? " and swell" : ""} for the shelter check</button>`;
+  let rows = ""; for (let i = i0; i < T.length && i < i0 + 48; i += 3) {
+    rows += `<tr><td>${dayFmt.format(T[i])}</td><td>${arrow(f.wind_direction_10m[i])} ${card8(f.wind_direction_10m[i])} ${Math.round(f.wind_speed_10m[i])}</td><td>${Math.round(f.wind_gusts_10m[i])}</td>${m ? `<td>${m.wave_height?.[i]?.toFixed(1) ?? "–"}</td><td>${m.swell_wave_height?.[i] != null ? m.swell_wave_height[i].toFixed(1) + " " + card8(m.swell_wave_direction[i]) + " " + Math.round(m.swell_wave_period[i]) + "s" : "–"}</td><td>${m.ocean_current_velocity?.[i] != null ? (m.ocean_current_velocity[i] / 1.852).toFixed(1) + " kn " + card8(m.ocean_current_direction[i]) : "–"}</td>` : ""}</tr>`;
+  }
+  let tide = "";
+  if (m?.sea_level_height_msl?.some(x => x != null)) {
+    const tt = tides(m.time, m.sea_level_height_msl).filter(x => new Date(x[1] + ":00+13:00").getTime() >= now - 36e5).slice(0, 6);
+    tide = `<p class="now"><b>Tides (indicative):</b> ${tt.map(([k, s, h]) => `${k} ${dayFmt.format(new Date(s + ":00+13:00"))} (${h.toFixed(1)} m)`).join(" · ") || "no turning points in range"}</p><p class="est">From an 8 km model grid: times can be well out inside harbours. Check LINZ tide tables.</p>`;
+  }
+  return cur + tide + `<div class="scroll"><table><thead><tr><th>Time</th><th>Wind kn</th><th>Gust</th>${m ? "<th>Waves m</th><th>Swell</th><th>Current</th>" : ""}</tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="est">Loaded ${age < 1 ? "just now" : age + " h ago"}${age >= 6 ? " — tap Conditions again for a fresh forecast" : ""}. Wind direction is where it blows from. Data: Open-Meteo.</p>`;
+}
+
+// ---- events
+$("dest").addEventListener("change", e => { state.dest = e.target.value; state.open = null; map.setView(destPos(), 11); save(); paint(); drawList(); });
+$("winds").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; state.wind = b.dataset.w; save(); paint(); drawList(); });
+$("swell").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; state.swell = b.dataset.w; save(); drawList(); });
+$("sort").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; state.sort = b.dataset.s; save(); drawList(); });
+$("pinhere").addEventListener("click", () => { const c = map.getCenter(); state.pin = [+c.lat.toFixed(4), +c.lng.toFixed(4)]; state.dest = "__pin"; save(); paint(); drawList(); });
+$("list").addEventListener("click", e => {
+  const act = e.target.closest("[data-act]");
+  if (act) { const a = ANCH.find(x => x.n === act.dataset.n); if (!a) return;
+    if (act.dataset.act === "wx") loadWx(a);
+    else if (act.dataset.act === "3d") open3d(a);
+    else if (act.dataset.act === "use") { state.wind = act.dataset.w; state.swell = act.dataset.s; save(); paint(); drawList(); }
+    return; }
+  const b = e.target.closest(".row"); if (!b) return;
+  state.open = state.open === b.dataset.n ? null : b.dataset.n; paint(); drawList();
+});
+
+// ---- GPX for Navionics
+$("gpx").addEventListener("click", () => {
+  const d = destPos(), pts = ANCH.filter(a => hav(d, a.p) <= 25);
+  const x = s => String(s).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+  const g = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Anchorage planner" xmlns="http://www.topografix.com/GPX/1/1">\n` + pts.map(a =>
+    `<wpt lat="${a.p[0]}" lon="${a.p[1]}"><name>${x(a.n)}</name><desc>${x([a.noAnchor ? "No anchoring" : "", a.sh ? "Shelter from " + a.sh : "", a.h ? "Holding " + a.h : "", a.cau ? "Caulerpa rules" : "", "Approx position"].filter(Boolean).join(". "))}</desc><sym>Anchor</sym></wpt>`).join("\n") + "\n</gpx>\n";
+  const url = URL.createObjectURL(new Blob([g], { type: "application/gpx+xml" })), link = document.createElement("a");
+  link.href = url; link.download = "anchorages.gpx"; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+  $("gpxnote").textContent = `Saved ${pts.length} bays within 25 nm of ${state.dest === "__pin" ? "the map pin" : state.dest}. Open the file with Navionics to import them.`;
+});
+
+// ---- 3D terrain view from elevation tiles
+let three = null, raf = 0;
+const LIB3 = "https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js", LIBOC = "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js";
+function loadScript(src) { return new Promise((ok, bad) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = bad; document.head.append(s); }); }
+const tileXY = (la, lo, z) => { const n = 2 ** z, x = (lo + 180) / 360 * n, r = la * Math.PI / 180, y = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n; return [x, y]; };
+function getTile(z, x, y) {
+  return new Promise((ok, bad) => { const img = new Image(); img.crossOrigin = "anonymous"; img.onload = () => ok(img); img.onerror = bad; img.src = `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`; });
+}
+async function open3d(a) {
+  $("v3d").classList.add("on"); $("v3dt").textContent = "3D: " + a.n; $("v3dmsg").textContent = "Loading terrain…";
+  try {
+    if (!window.THREE) { await loadScript(LIB3); await loadScript(LIBOC); }
+    const Z = 12, [fx, fy] = tileXY(a.p[0], a.p[1], Z), tx = Math.floor(fx), ty = Math.floor(fy);
+    const N = 3, cv = document.createElement("canvas"); cv.width = cv.height = 256 * N; const cx = cv.getContext("2d", { willReadFrequently: true });
+    await Promise.all([...Array(N * N)].map(async (_, k) => { const i = k % N, j = Math.floor(k / N); const img = await getTile(Z, tx - 1 + i, ty - 1 + j); cx.drawImage(img, i * 256, j * 256); }));
+    const px = cx.getImageData(0, 0, cv.width, cv.height).data, G = 192, step = cv.width / G, H = new Float32Array(G * G);
+    for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) { const o = ((Math.floor(j * step) * cv.width) + Math.floor(i * step)) * 4; let h = px[o] * 256 + px[o + 1] + px[o + 2] / 256 - 32768; if (h > 700 || h < -500) h = NaN; H[j * G + i] = h; }
+    for (let k = 0; k < H.length; k++) if (isNaN(H[k])) { const n = [H[k - 1], H[k + 1], H[k - G], H[k + G]].filter(v => v != null && !isNaN(v)); H[k] = n.length ? n.reduce((s, v) => s + v, 0) / n.length : 0; }
+    const lat = a.p[0] * Math.PI / 180, km = 40075 * Math.cos(lat) / 2 ** Z * N, ex = 2.2;
+    build3d(H, G, km, ex, (fx - (tx - 1)) / N, (fy - (ty - 1)) / N, a);
+    $("v3dmsg").textContent = "Drag to turn, pinch to zoom. Height ×" + ex + ". The pin is the bay.";
+  } catch (e) { $("v3dmsg").textContent = "Couldn't load the terrain. You need signal the first time you open the 3D view for an area."; }
+}
+function build3d(H, G, km, ex, u, v, a) {
+  cancelAnimationFrame(raf); const c = $("v3dc"); c.width = c.clientWidth * devicePixelRatio; c.height = c.clientHeight * devicePixelRatio;
+  if (three) three.r.dispose();
+  const r = new THREE.WebGLRenderer({ canvas: c, antialias: true }); r.setPixelRatio(devicePixelRatio); r.setSize(c.clientWidth, c.clientHeight, false);
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(dark ? 0x0b1620 : 0xdcecf6);
+  const cam = new THREE.PerspectiveCamera(45, c.clientWidth / c.clientHeight, 0.05, 200);
+  const geo = new THREE.PlaneGeometry(km, km, G - 1, G - 1); geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), cl = new THREE.Color();
+  for (let k = 0; k < pos.count; k++) { const h = H[k]; pos.setY(k, (h > 0 ? h : Math.max(h, -60) * 0.3) / 1000 * ex);
+    if (h <= 0) cl.setRGB(dark ? 0.1 : 0.55, dark ? 0.25 : 0.75, dark ? 0.4 : 0.9).lerp(new THREE.Color(dark ? 0x081420 : 0x3d7fb0), Math.min(1, -h / 60));
+    else if (h < 8) cl.setRGB(0.93, 0.87, 0.66); else { const t = Math.min(1, h / 600); cl.setRGB(0.32 + 0.3 * t, 0.5 - 0.1 * t, 0.28 + 0.1 * t); }
+    col.set([cl.r, cl.g, cl.b], k * 3); }
+  geo.setAttribute("color", new THREE.BufferAttribute(col, 3)); geo.computeVertexNormals();
+  scene.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true })));
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55)); const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(-5, 8, -3); scene.add(sun);
+  const bx = (u - 0.5) * km, bz = (v - 0.5) * km;
+  const pin = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.5, 16), new THREE.MeshBasicMaterial({ color: 0xb0136e })); pin.rotation.x = Math.PI; pin.position.set(bx, 0.35, bz); scene.add(pin);
+  const ctl = new THREE.OrbitControls(cam, c); ctl.target.set(bx, 0, bz); cam.position.set(bx, km * 0.45, bz + km * 0.55); ctl.maxPolarAngle = Math.PI * 0.47; ctl.update();
+  three = { r }; const loop = () => { raf = requestAnimationFrame(loop); ctl.update(); r.render(scene, cam); }; loop();
+}
+$("v3dclose").addEventListener("click", () => { $("v3d").classList.remove("on"); cancelAnimationFrame(raf); });
+addEventListener("keydown", e => { if (e.key === "Escape" && $("v3d").classList.contains("on")) $("v3dclose").click(); });
+
+// ---- online status and offline cache
+const net = () => { const on = navigator.onLine; $("net").textContent = on ? "Online" : "Offline: showing saved data"; $("net").style.background = on ? "transparent" : "var(--warn)"; $("net").style.color = on ? "var(--ok)" : "var(--ink)"; };
+addEventListener("online", net); addEventListener("offline", net); net();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+
+paint(); drawList();
+}
