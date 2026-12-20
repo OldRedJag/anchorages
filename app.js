@@ -44,7 +44,10 @@ const verdict = a => {
   if (!a.set) return { k: "unk", t: "Check guide" };
   return a.set.has(idx(state.wind)) ? { k: "ok", t: "Sheltered" } : { k: "bad", t: "Exposed" };
 };
-const colour = v => getComputedStyle(document.body).getPropertyValue(v.k === "ok" ? "--ok" : v.k === "bad" ? "--bad" : "--mut").trim() || "#888";
+// resolve a CSS colour variable to rgb() (light-dark() values can't be read by the map or 3D code directly)
+const cssCache = {};
+const cssCol = name => { const k = name + matchMedia("(prefers-color-scheme: dark)").matches; if (cssCache[k]) return cssCache[k]; const el = document.createElement("i"); el.style.color = `var(${name})`; document.body.append(el); const c = getComputedStyle(el).color; el.remove(); return (cssCache[k] = c || "#888"); };
+const colour = v => cssCol(v.k === "ok" ? "--ok" : v.k === "bad" ? "--bad" : "--mut");
 const rank = r => (r.a.noAnchor || (CAU[r.a.cau]?.lvl === 3) ? 3 : r.v.k === "ok" ? 0 : r.v.k === "unk" ? 1 : 2);
 
 // ---- map
@@ -336,7 +339,65 @@ async function open3d(a) {
     const pins = ANCH.map(b => { const [pu, pv] = uv(b.p); return { b, u: pu, v: pv }; }).filter(o => o.u > 0.02 && o.u < 0.98 && o.v > 0.02 && o.v < 0.98);
     build3d(H, G, km, ex, ...uv(a.p), a, pins);
     $("v3dmsg").textContent = "Drag to turn, pinch to zoom. Tap a pin to jump there. Height ×" + ex + ".";
+    const nw = tile2ll(tx - 1, ty - 1, Z), se = tile2ll(tx + 2, ty + 2, Z);
+    load3dExtras(`${tx},${ty}`, [se[0], nw[1], nw[0], se[1]], uv, three);
   } catch (e) { $("v3dmsg").textContent = "Couldn't load the terrain. You need signal the first time you open the 3D view for an area."; }
+}
+const tile2ll = (x, y, z) => { const n = 2 ** z, lo = x / n * 360 - 180, la = Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI; return [la, lo]; };
+// ---- walking tracks and points of interest for the 3D area, from OpenStreetMap; kept on the phone for offline use
+const X3 = store.get("anchor-3dx", {});
+const POIK = { viewpoint: "Viewpoint", attraction: "Attraction", camp_site: "Campsite", museum: "Museum", picnic_site: "Picnic site", information: "Information", peak: "Summit", beach: "Beach", waterfall: "Waterfall", cave_entrance: "Cave", hut: "Hut", wilderness_hut: "Hut" };
+async function fetch3dExtras(bb) {
+  const b = bb.map(x => x.toFixed(4)).join(",");
+  const q = `[out:json][timeout:40];(way["highway"~"^(path|footway|track|bridleway|steps)$"]["footway"!~"^(sidewalk|crossing)$"]["access"!~"^(private|no)$"](${b}););out geom 2500;(nwr["tourism"~"^(viewpoint|attraction|camp_site|museum|picnic_site|wilderness_hut)$"](${b});nwr["historic"]["name"](${b});node["natural"~"^(peak|cave_entrance)$"]["name"](${b});nwr["natural"="beach"]["name"](${b});nwr["waterway"="waterfall"]["name"](${b}););out center tags 400;`;
+  const j = await overpass(q), tr = [], po = [], seen = new Set();
+  for (const e of j.elements) { const t = e.tags || {};
+    if (e.type === "way" && e.geometry && t.highway) { const g = []; let last = null;
+      for (const p of e.geometry) { const q2 = [+p.lat.toFixed(5), +p.lon.toFixed(5)]; if (!last || hav(last, q2) > 0.012) { g.push(q2); last = q2; } }
+      const end = e.geometry[e.geometry.length - 1], ep = [+end.lat.toFixed(5), +end.lon.toFixed(5)]; if (g[g.length - 1] !== last || last[0] !== ep[0] || last[1] !== ep[1]) g.push(ep);
+      if (g.length > 1) tr.push({ n: t.name || "", g }); continue; }
+    const c = e.center || { lat: e.lat, lon: e.lon }; if (c.lat == null) continue;
+    const kind = t.historic ? "Historic: " + t.historic.replace(/_/g, " ") : POIK[t.tourism] || POIK[t.natural] || (t.waterway === "waterfall" ? "Waterfall" : "Point of interest");
+    const name = t.name || kind, key = name + Math.round(c.lat * 500) + Math.round(c.lon * 500); if (seen.has(key)) continue; seen.add(key);
+    po.push({ n: name, k: kind, p: [+c.lat.toFixed(5), +c.lon.toFixed(5)], e: t.ele ? Math.round(+t.ele) || null : null }); }
+  return { t: Date.now(), tr, po };
+}
+async function load3dExtras(key, bb, uv, owner) {
+  let d = X3[key];
+  if ((!d || Date.now() - d.t > 30 * 864e5) && navigator.onLine) { $("v3dkey").textContent = "Loading tracks and points of interest…";
+    try { d = await fetch3dExtras(bb); X3[key] = d; const ks = Object.keys(X3).sort((p, q) => X3[q].t - X3[p].t); for (const k of ks.slice(8)) delete X3[k]; store.set("anchor-3dx", X3); if (!store.get("anchor-3dx", {})[key]) { for (const k of ks.slice(3)) delete X3[k]; store.set("anchor-3dx", X3); } }
+    catch (e) { if (!d) { if (three === owner) $("v3dkey").textContent = "Couldn't load tracks and points of interest. Reopen the 3D view to try again."; return; } } }
+  if (three !== owner) return;
+  if (!d) { $("v3dkey").textContent = "Open this 3D view once with signal to see tracks and points of interest."; return; }
+  addExtras(d, uv);
+}
+function addExtras(d, uv) {
+  const T = three, { km, G, H, ex } = T;
+  const hB = (pu, pv) => { const x = Math.min(G - 1.001, Math.max(0, pu * (G - 1))), y = Math.min(G - 1.001, Math.max(0, pv * (G - 1))), i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, h = (a, b) => Math.max(0, H[b * G + a]);
+    return ((h(i, j) * (1 - fx) + h(i + 1, j) * fx) * (1 - fy) + (h(i, j + 1) * (1 - fx) + h(i + 1, j + 1) * fx) * fy) / 1000 * ex; };
+  const inside = (u, v) => u > 0 && u < 1 && v > 0 && v < 1, W = 0.035, lift = 0.012;
+  const vs = [], ls = [];
+  for (const t of d.tr) { const pts = t.g.map(p => uv(p)); 
+    for (let k = 0; k < pts.length - 1; k++) { const [u1, v1] = pts[k], [u2, v2] = pts[k + 1]; if (!inside(u1, v1) || !inside(u2, v2)) continue;
+      const steps = Math.max(1, Math.ceil(Math.hypot(u2 - u1, v2 - v1) * km / 0.06));
+      for (let m = 0; m < steps; m++) { const a0 = m / steps, a1 = (m + 1) / steps, ua = u1 + (u2 - u1) * a0, va = v1 + (v2 - v1) * a0, ub = u1 + (u2 - u1) * a1, vb = v1 + (v2 - v1) * a1;
+        const xa = (ua - 0.5) * km, za = (va - 0.5) * km, xb = (ub - 0.5) * km, zb = (vb - 0.5) * km, ya = hB(ua, va) + lift, yb = hB(ub, vb) + lift;
+        const dx = xb - xa, dz = zb - za, L2 = Math.hypot(dx, dz) || 1, nx = -dz / L2 * W / 2, nz = dx / L2 * W / 2;
+        vs.push(xa + nx, ya, za + nz, xa - nx, ya, za - nz, xb + nx, yb, zb + nz, xa - nx, ya, za - nz, xb - nx, yb, zb - nz, xb + nx, yb, zb + nz);
+        ls.push(xa, ya + 0.004, za, xb, yb + 0.004, zb); } } }
+  const tc = new THREE.Color(cssCol("--trail")), pc = new THREE.Color(cssCol("--poi"));
+  const grp = new THREE.Group();
+  if (vs.length) { const g1 = new THREE.BufferGeometry(); g1.setAttribute("position", new THREE.Float32BufferAttribute(vs, 3));
+    grp.add(new THREE.Mesh(g1, new THREE.MeshBasicMaterial({ color: tc, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
+    const g2 = new THREE.BufferGeometry(); g2.setAttribute("position", new THREE.Float32BufferAttribute(ls, 3)); grp.add(new THREE.LineSegments(g2, new THREE.LineBasicMaterial({ color: tc }))); }
+  const dot = new THREE.SphereGeometry(0.09, 12, 8), stem = new THREE.CylinderGeometry(0.012, 0.012, 0.22, 6), pm = new THREE.MeshBasicMaterial({ color: pc });
+  let np = 0;
+  for (const o of d.po) { const [u, v] = uv(o.p); if (!inside(u, v)) continue; const x = (u - 0.5) * km, z = (v - 0.5) * km, y = hB(u, v);
+    const m1 = new THREE.Mesh(dot, pm); m1.position.set(x, y + 0.24, z); const m2 = new THREE.Mesh(stem, pm); m2.position.set(x, y + 0.11, z); grp.add(m1, m2);
+    T.addLabel({ poi: o, pos: new THREE.Vector3(x, y + 0.34, z) }); np++; }
+  T.scene.add(grp); T.extras = grp; T.showX = true; $("v3dx").hidden = false; $("v3dx").setAttribute("aria-pressed", "true");
+  const nt = d.tr.length;
+  $("v3dkey").innerHTML = nt || np ? `<span class="kt"></span> Walking tracks (${nt}) <span class="kp"></span> Points of interest (${np}) <span class="est">· OpenStreetMap, loaded ${new Date(d.t).toLocaleDateString("en-NZ", { day: "numeric", month: "short" })}</span>` : "No mapped tracks or points of interest in this area.";
 }
 function build3d(H, G, km, ex, u, v, a, pins) {
   cancelAnimationFrame(raf); const c = $("v3dc"); c.width = c.clientWidth * devicePixelRatio; c.height = c.clientHeight * devicePixelRatio;
@@ -361,15 +422,17 @@ function build3d(H, G, km, ex, u, v, a, pins) {
     const px = (o.u - 0.5) * km, pz = (o.v - 0.5) * km, py = hAt(o.u, o.v); m.rotation.x = Math.PI; m.position.set(px, py + (sel ? 0.36 : 0.26), pz); scene.add(m); pinObjs.push({ b: o.b, pos: new THREE.Vector3(px, py + 0.5, pz), sel }); }
   const lab = $("v3dlab"); lab.innerHTML = pinObjs.map((p, i) => `<button type="button" data-i="${i}" class="${p.sel ? "sel" : ""}">${esc(p.b.n.replace(/ \(.*\)$/, ""))}</button>`).join("");
   const labs = [...lab.children];
+  const addLabel = o => { const el = document.createElement("button"); el.type = "button"; el.className = "poi"; el.dataset.i = pinObjs.length; el.textContent = o.poi.n; pinObjs.push(o); labs.push(el); lab.append(el); };
+  const rank = p => p.sel ? 0 : p.poi ? (three?.showX ? 2 : 9) : 1;
   const project = () => { const W = c.clientWidth, Hh = c.clientHeight, boxes = [];
-    pinObjs.map((p, i) => { const s = p.pos.clone().project(cam); return { i, x: (s.x + 1) / 2 * W, y: (1 - s.y) / 2 * Hh, z: s.z, sel: p.sel }; })
-      .sort((p, q) => (q.sel - p.sel) || (p.z - q.z))
+    pinObjs.map((p, i) => { const s = p.pos.clone().project(cam); return { i, x: (s.x + 1) / 2 * W, y: (1 - s.y) / 2 * Hh, z: s.z, r: rank(p) }; })
+      .sort((p, q) => (p.r - q.r) || (p.z - q.z))
       .forEach(o => { const el = labs[o.i], w = el.offsetWidth || 80, hgt = 30, box = [o.x - w / 2, o.y - hgt, o.x + w / 2, o.y];
-        const vis = o.z < 1 && o.x > 0 && o.x < W && o.y > 0 && o.y < Hh && !boxes.some(b => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]);
+        const vis = o.r < 9 && o.z < 1 && o.x > 0 && o.x < W && o.y > 0 && o.y < Hh && !boxes.some(b => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]);
         el.style.display = vis ? "" : "none"; if (vis) { boxes.push(box); el.style.transform = `translate(${Math.round(o.x - w / 2)}px,${Math.round(o.y - hgt - 6)}px)`; } });
     three.screen = pinObjs.map((p, i) => { const s = p.pos.clone().project(cam); return { i, x: (s.x + 1) / 2 * W, y: (1 - s.y) / 2 * Hh, z: s.z }; }); };
   const ctl = new THREE.OrbitControls(cam, c); ctl.target.set(bx, 0, bz); cam.position.set(bx, km * 0.45, bz + km * 0.55); ctl.maxPolarAngle = Math.PI * 0.47; ctl.update();
-  three = { r, pinObjs }; let n = 0; const loop = () => { raf = requestAnimationFrame(loop); ctl.update(); r.render(scene, cam); if (n++ % 3 === 0) project(); }; loop();
+  three = { r, pinObjs, scene, km, G, H, ex, addLabel, showX: false }; $("v3dx").hidden = true; $("v3dkey").textContent = ""; let n = 0; const loop = () => { raf = requestAnimationFrame(loop); ctl.update(); r.render(scene, cam); if (n++ % 3 === 0) project(); }; loop();
   showPick(null);
 }
 $("v3dclose").addEventListener("click", () => { $("v3d").classList.remove("on"); cancelAnimationFrame(raf); showPick(null); });
@@ -379,11 +442,17 @@ function showPick(list) {
   el.hidden = false;
   el.innerHTML = (list.length > 1 ? `<p class="est">${list.length} bays here — pick one:</p>` : "") + list.map(b => `<div class="pk"><b>${esc(b.n)}</b><span class="tag t-${verdict(b).k}">${esc(verdict(b).t)}</span><div class="btns"><button class="btn fill" data-pk="go" data-n="${esc(b.n)}">Jump here in 3D</button><button class="btn" data-pk="det" data-n="${esc(b.n)}">Details</button></div></div>`).join("") + '<button class="lnk" data-pk="x">Close</button>';
 }
-$("v3dlab").addEventListener("click", e => { const b = e.target.closest("button[data-i]"); if (!b || !three) return; const me = three.screen[+b.dataset.i];
-  const near = three.screen.filter(s => s.z < 1 && Math.hypot(s.x - me.x, s.y - me.y) < 36).map(s => three.pinObjs[s.i].b); showPick(near.length ? near : [three.pinObjs[+b.dataset.i].b]); });
+function showPoi(list) {
+  const el = $("v3dpick"); el.hidden = false;
+  el.innerHTML = list.map(o => `<div class="pk"><b>${esc(o.n)}</b> <span class="est">${esc(o.k !== o.n ? o.k : "")}${o.e ? " · " + o.e + " m" : ""}</span><div class="btns"><a class="btn" href="${gmap(o.p)}">Google Maps</a></div></div>`).join("") + '<p class="est">From OpenStreetMap. Check DOC for track closures and landing rules.</p><button class="lnk" data-pk="x">Close</button>';
+}
+$("v3dlab").addEventListener("click", e => { const b = e.target.closest("button[data-i]"); if (!b || !three) return; const me = three.screen[+b.dataset.i], P = three.pinObjs;
+  if (P[+b.dataset.i].poi) { const near = three.screen.filter(s => P[s.i].poi && s.z < 1 && Math.hypot(s.x - me.x, s.y - me.y) < 30).map(s => P[s.i].poi); showPoi(near.length ? near.slice(0, 6) : [P[+b.dataset.i].poi]); return; }
+  const near = three.screen.filter(s => P[s.i].b && s.z < 1 && Math.hypot(s.x - me.x, s.y - me.y) < 36).map(s => P[s.i].b); showPick(near.length ? near : [P[+b.dataset.i].b]); });
+$("v3dx").addEventListener("click", () => { if (!three?.extras) return; three.showX = !three.showX; three.extras.visible = three.showX; $("v3dx").setAttribute("aria-pressed", String(three.showX)); });
 { let down = null; $("v3dc").addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; });
   $("v3dc").addEventListener("pointerup", e => { if (!down || !three?.screen || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return; const r = $("v3dc").getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-    const near = three.screen.filter(s => s.z < 1 && Math.hypot(s.x - x, s.y - (y - 20)) < 40).map(s => three.pinObjs[s.i].b); if (near.length) showPick(near); }); }
+    const near = three.screen.filter(s => three.pinObjs[s.i].b && s.z < 1 && Math.hypot(s.x - x, s.y - (y - 20)) < 40).map(s => three.pinObjs[s.i].b); if (near.length) showPick(near); }); }
 $("v3dpick").addEventListener("click", e => { const b = e.target.closest("[data-pk]"); if (!b) return; const a = ANCH.find(x => x.n === b.dataset.n);
   if (b.dataset.pk === "go" && a) open3d(a);
   else if (b.dataset.pk === "det" && a) { $("v3dclose").click(); state.open = a.n; map.setView(a.p, 13); paint(); drawList(); loadMore(a); setTimeout(() => document.querySelector(`.row[data-n="${CSS.escape(a.n)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 400); }

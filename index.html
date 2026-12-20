@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#f4f8fb,#0b1620);--sea:light-dark(#dcecf6,#10263a);--land:light-dark(#efdfa9,#3b3420);--coast:light-dark(#8a7a45,#8b7d52);--ink:light-dark(#10202c,#e4edf3);--mut:light-dark(#4a5d6b,#9db0bd);--card:light-dark(#fff,#132331);--line:light-dark(#cfdde7,#22394c);--mag:light-dark(#b0136e,#ff6fbf);--onmag:light-dark(#fff,#2a0418);--ok:light-dark(#11704a,#5fd39b);--bad:light-dark(#b3261e,#ff8a80);--warn:light-dark(#fff1d6,#3a2a0e)}
+:root{color-scheme:light dark;--bg:light-dark(#f4f8fb,#0b1620);--sea:light-dark(#dcecf6,#10263a);--land:light-dark(#efdfa9,#3b3420);--coast:light-dark(#8a7a45,#8b7d52);--ink:light-dark(#10202c,#e4edf3);--mut:light-dark(#4a5d6b,#9db0bd);--card:light-dark(#fff,#132331);--line:light-dark(#cfdde7,#22394c);--mag:light-dark(#b0136e,#ff6fbf);--onmag:light-dark(#fff,#2a0418);--ok:light-dark(#11704a,#5fd39b);--bad:light-dark(#b3261e,#ff8a80);--warn:light-dark(#fff1d6,#3a2a0e);--trail:light-dark(#d9480f,#ffa94d);--poi:light-dark(#3b5bdb,#91a7ff)}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
 h1,h2,h3{line-height:1.1;margin:0;font-stretch:condensed}
@@ -85,11 +85,17 @@ select{width:100%;min-height:46px;font-size:16px;padding:8px 10px;border:1px sol
 #v3d{position:fixed;inset:0;z-index:2000;background:var(--bg);display:none;flex-direction:column}
 #v3d.on{display:flex}
 #v3d header{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line)}
-#v3d h2{font-size:20px;flex:1}
+#v3d h2{font-size:18px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #v3dwrap{flex:1;position:relative;overflow:hidden}
 #v3d canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 #v3dlab{position:absolute;inset:0;pointer-events:none}
 #v3dlab button{position:absolute;left:0;top:0;pointer-events:auto;font:600 13px system-ui,sans-serif;padding:4px 9px;min-height:28px;border-radius:14px;border:1px solid var(--line);background:color-mix(in srgb,var(--card) 88%,transparent);color:var(--ink);white-space:nowrap;cursor:pointer}
+#v3dlab button.poi{font-size:12px;font-weight:500;min-height:24px;padding:2px 8px;background:color-mix(in srgb,var(--card) 80%,transparent);border-color:var(--poi);color:var(--poi)}
+#v3dkey{position:absolute;left:12px;right:12px;top:8px;font-size:13px;color:var(--ink);pointer-events:none;text-shadow:0 0 3px var(--bg)}
+#v3dkey .kt,#v3dkey .kp{display:inline-block;vertical-align:middle;margin-inline:6px 4px}
+#v3dkey .kt{width:18px;height:4px;border-radius:2px;background:var(--trail)}
+#v3dkey .kp{width:10px;height:10px;border-radius:50%;background:var(--poi)}
+#v3dx[aria-pressed=true]{background:var(--poi);border-color:var(--poi);color:var(--bg)}
 #v3dlab button.sel{background:var(--mag);color:var(--onmag);border-color:var(--mag)}
 #v3dpick{position:absolute;left:10px;right:10px;bottom:10px;max-height:45%;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px;box-shadow:0 6px 20px #0003}
 #v3dpick .pk{padding:6px 0;border-bottom:1px solid var(--line)}
@@ -159,9 +165,9 @@ select{width:100%;min-height:46px;font-size:16px;padding:8px 10px;border:1px sol
 </section>
 
 <div id="v3d" role="dialog" aria-modal="true" aria-labelledby="v3dt">
- <header><h2 id="v3dt">3D view</h2><button class="btn" id="v3dclose">Close</button></header>
+ <header><h2 id="v3dt">3D view</h2><button class="btn" id="v3dx" aria-pressed="true" hidden>Trails</button><button class="btn" id="v3dclose">Close</button></header>
  <p id="v3dmsg"></p>
- <div id="v3dwrap"><canvas id="v3dc"></canvas><div id="v3dlab"></div></div>
+ <div id="v3dwrap"><canvas id="v3dc"></canvas><div id="v3dlab"></div><p id="v3dkey"></p></div>
  <div id="v3dpick" hidden></div>
 </div>
 
