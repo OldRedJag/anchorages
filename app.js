@@ -238,10 +238,16 @@ function moreHtml(a) {
 function refreshMore(a) { const el = document.getElementById("more-" + a.n.replace(/\W/g, "")); if (el) el.innerHTML = moreHtml(a); }
 
 // ---- itinerary
-const itin = Object.assign({ start: "", speed: 6, stops: [] }, store.get("anchor-itin", {}));
+const HOME = "Westhaven Marina";
+const itin = Object.assign({ start: "", speed: 6, stops: [], from: HOME, to: HOME }, store.get("anchor-itin", {}));
 const saveItin = () => store.set("anchor-itin", itin);
 const route = L.polyline([], { color: "#b0136e", weight: 3, opacity: 0.8, dashArray: "2 6", interactive: false }).addTo(map);
 const bayBy = n => ANCH.find(x => x.n === n) || PLACES.find(x => x.n === n);
+if (!bayBy(itin.from)) itin.from = HOME; if (!bayBy(itin.to)) itin.to = HOME;
+{ const opts = [...PLACES.map(p => p.n), ...ANCH.map(a => a.n)].filter((n, i, a) => a.indexOf(n) === i).sort((x, y) => x === HOME ? -1 : y === HOME ? 1 : x.localeCompare(y));
+  for (const id of ["itfrom", "itto"]) $(id).innerHTML = opts.map(n => `<option>${esc(n)}</option>`).join(""); }
+const legHtml = (a, b) => { const d = hav(a.p, b.p) * 1.2, h = d / Math.max(1, itin.speed);
+  return [d, `<li class="leg">↓ about ${d.toFixed(0)} nm ${card8(brg(a.p, b.p))}, roughly ${h < 1 ? Math.round(h * 60) + " min" : Math.floor(h) + " h " + String(Math.round((h % 1) * 60)).padStart(2, "0")} at ${itin.speed} kn</li>`]; };
 const addDays = (s, n) => { const [y, m, d] = s.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
 const fmtDay = s => { const [y, m, d] = s.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString("en-NZ", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }); };
 const itinWx = store.get("anchor-itinwx", {});
@@ -265,13 +271,13 @@ async function loadItinWx() {
   store.set("anchor-itinwx", itinWx); $("itwx").disabled = false; $("itwx").textContent = "Check forecast for each night"; drawItin();
 }
 function drawItin() {
-  $("itstart").value = itin.start; $("itspeed").value = itin.speed;
-  const S = itin.stops; route.setLatLngs(S.map(s => bayBy(s.n)?.p).filter(Boolean));
+  $("itstart").value = itin.start; $("itspeed").value = itin.speed; $("itfrom").value = itin.from; $("itto").value = itin.to;
+  const S = itin.stops, A = bayBy(itin.from), Z = bayBy(itin.to);
+  route.setLatLngs(S.length ? [A, ...S.map(s => bayBy(s.n)), Z].filter(Boolean).map(b => b.p) : []);
   if (!S.length) { $("itlist").innerHTML = '<li class="est">Open a bay and tap <b>Add to itinerary</b>. Add as many stops as you like, then set the nights at each.</li>'; $("itsum").textContent = ""; return; }
-  let day = itin.start, total = 0, html = "";
-  S.forEach((s, i) => { const b = bayBy(s.n), prev = i ? bayBy(S[i - 1].n) : null;
-    if (prev && b) { const d = hav(prev.p, b.p) * 1.2, h = d / Math.max(1, itin.speed); total += d;
-      html += `<li class="leg">↓ about ${d.toFixed(0)} nm ${card8(brg(prev.p, b.p))}, roughly ${h < 1 ? Math.round(h * 60) + " min" : Math.floor(h) + " h " + String(Math.round((h % 1) * 60)).padStart(2, "0")} at ${itin.speed} kn</li>`; }
+  let day = itin.start, total = 0, html = A ? `<li class="stop end"><b>Set off from ${esc(A.n)}</b>${day ? ` <span class="est">${fmtDay(day)}</span>` : ""}</li>` : "";
+  S.forEach((s, i) => { const b = bayBy(s.n), prev = i ? bayBy(S[i - 1].n) : A;
+    if (prev && b) { const [d, lh] = legHtml(prev, b); total += d; html += lh; }
     let nights = "";
     for (let k = 0; k < s.nights; k++) { const date = day ? addDays(day, k) : null, nw = nightWx(s, date);
       let v = ""; if (nw && b?.set !== undefined) { const shel = b.set ? b.set.has(Math.round(nw.dir / 22.5) % 16) : null, roll = nw.sw && nw.sw.h > 0.4 && b.set && !b.set.has(Math.round(nw.sw.d / 22.5) % 16);
@@ -281,6 +287,8 @@ function drawItin() {
     html += `<li class="stop"><div class="sh"><b>${i + 1}. ${esc(s.n)}</b><span class="ctl2"><button data-it="up" data-i="${i}" aria-label="Move up"${i ? "" : " disabled"}>↑</button><button data-it="down" data-i="${i}" aria-label="Move down"${i < S.length - 1 ? "" : " disabled"}>↓</button><button data-it="rm" data-i="${i}" aria-label="Remove ${esc(s.n)}">✕</button></span></div>
       <div class="sh"><span>Nights: <button data-it="minus" data-i="${i}" aria-label="One night fewer">−</button> ${s.nights} <button data-it="plus" data-i="${i}" aria-label="One more night">+</button></span><button class="lnk" data-it="show" data-i="${i}">Show on map</button></div>${nights}</li>`;
     if (day) day = addDays(day, s.nights); });
+  const last = bayBy(S[S.length - 1].n);
+  if (last && Z) { const [d, lh] = legHtml(last, Z); total += d; html += lh + `<li class="stop end"><b>Back at ${esc(Z.n)}</b>${day ? ` <span class="est">${fmtDay(day)}</span>` : ""}</li>`; }
   $("itlist").innerHTML = html;
   const n = S.reduce((t, s) => t + s.nights, 0);
   $("itsum").textContent = `${S.length} stop${S.length > 1 ? "s" : ""}, ${n} night${n !== 1 ? "s" : ""}, about ${total.toFixed(0)} nm${itin.start ? ", back by " + fmtDay(day) : ""}. Distances are straight lines plus 20%: plan your actual course on the chart.`;
@@ -294,12 +302,14 @@ $("itlist").addEventListener("click", e => { const b = e.target.closest("[data-i
   else if (b.dataset.it === "show") { const a = bayBy(S[i].n); if (a) { map.setView(a.p, 13); state.open = a.n; paint(); drawList(); $("map").scrollIntoView({ behavior: "smooth" }); } return; }
   saveItin(); drawItin(); });
 $("itstart").addEventListener("change", e => { itin.start = e.target.value; saveItin(); drawItin(); });
+$("itfrom").addEventListener("change", e => { itin.from = e.target.value; saveItin(); drawItin(); });
+$("itto").addEventListener("change", e => { itin.to = e.target.value; saveItin(); drawItin(); });
 $("itspeed").addEventListener("change", e => { itin.speed = Math.max(1, Math.min(30, +e.target.value || 6)); saveItin(); drawItin(); });
 $("itwx").addEventListener("click", loadItinWx);
 $("itclear").addEventListener("click", () => { if (itin.stops.length && $("itclear").dataset.sure !== "1") { $("itclear").dataset.sure = "1"; $("itclear").textContent = "Tap again to clear"; setTimeout(() => { $("itclear").dataset.sure = ""; $("itclear").textContent = "Clear itinerary"; }, 3000); return; } itin.stops = []; saveItin(); drawItin(); $("itclear").dataset.sure = ""; $("itclear").textContent = "Clear itinerary"; });
 $("itgpx").addEventListener("click", () => {
   const x = s => String(s).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
-  const pts = itin.stops.map(s => bayBy(s.n)).filter(Boolean);
+  const pts = itin.stops.length ? [bayBy(itin.from), ...itin.stops.map(s => bayBy(s.n)), bayBy(itin.to)].filter(Boolean) : [];
   const g = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Anchorage planner" xmlns="http://www.topografix.com/GPX/1/1">\n` + pts.map(a => `<wpt lat="${a.p[0]}" lon="${a.p[1]}"><name>${x(a.n)}</name><sym>Anchor</sym></wpt>`).join("\n") + `\n<rte><name>Itinerary</name>\n` + pts.map(a => `<rtept lat="${a.p[0]}" lon="${a.p[1]}"><name>${x(a.n)}</name></rtept>`).join("\n") + "\n</rte>\n</gpx>\n";
   const url = URL.createObjectURL(new Blob([g], { type: "application/gpx+xml" })), link = document.createElement("a"); link.href = url; link.download = "itinerary.gpx"; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
 });

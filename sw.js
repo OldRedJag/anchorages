@@ -1,6 +1,6 @@
 // Offline cache for the anchorage planner.
 // App files: cached on install. Map and elevation tiles: kept as you view them. Forecasts: network first, saved copy when offline.
-const V = "anchor-v3";
+const V = "anchor-v4";
 const APP = ["./", "index.html", "app.js", "data.js", "coast.json", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 const LIBS = ["https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js", "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css", "https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js", "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(V).then(c => c.addAll(APP).then(() => Promise.all(LIBS.map(u => fetch(u).then(r => c.put(u, r)).catch(() => {}))))).then(() => self.skipWaiting())); });

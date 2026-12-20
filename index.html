@@ -67,9 +67,10 @@ select{width:100%;min-height:46px;font-size:16px;padding:8px 10px;border:1px sol
 .photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin:6px 0}
 .photos figure{margin:0}.photos img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;display:block;background:var(--sea)}
 .photos figcaption{font-size:12px;line-height:1.3;margin-top:3px}
-.itin{padding-block:28px 0}.itin h2{font-size:26px;margin-bottom:8px}
+.itin{padding-block:28px 0}.stop.end{border-style:dashed}.itin h2{font-size:26px;margin-bottom:8px}
 .itset{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
-.itset input{min-height:46px;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);width:11em}
+.itset input,.itset select{min-height:46px;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);width:11em}
+.itset select{width:13em}
 #itlist{list-style:none;margin:12px 0;padding:0}
 #itlist .stop{border:1px solid var(--line);border-radius:12px;padding:8px 12px;background:var(--bg)}
 #itlist .leg{color:var(--mut);font-size:14px;padding:6px 12px}
@@ -133,7 +134,7 @@ select{width:100%;min-height:46px;font-size:16px;padding:8px 10px;border:1px sol
 <section class="wrap itin">
  <h2>Itinerary</h2>
  <div class="box">
-  <div class="itset"><div><label for="itstart">First night</label><input type="date" id="itstart"></div><div><label for="itspeed">Average speed (kn)</label><input type="number" id="itspeed" min="1" max="30" step="0.5" inputmode="decimal"></div></div>
+  <div class="itset"><div><label for="itstart">First night</label><input type="date" id="itstart"></div><div><label for="itfrom">Setting off from</label><select id="itfrom"></select></div><div><label for="itto">Returning to</label><select id="itto"></select></div><div><label for="itspeed">Average speed (kn)</label><input type="number" id="itspeed" min="1" max="30" step="0.5" inputmode="decimal"></div></div>
   <ul id="itlist"></ul>
   <p class="fine" id="itsum"></p>
   <div class="btns"><button class="btn fill" id="itwx">Check forecast for each night</button><button class="btn" id="itgpx">Save route for Navionics</button><button class="btn" id="itclear">Clear itinerary</button></div>
