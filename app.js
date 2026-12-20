@@ -188,7 +188,7 @@ async function loadMore(a, force) {
   more[k] = Object.assign({}, old || {}, { busy: true }); refreshMore(a);
   const [la, lo] = a.p, res = { t: Date.now() };
   const commons = fetch(`https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=geosearch&ggscoord=${la}|${lo}&ggsradius=2000&ggslimit=15&ggsnamespace=6&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=480`).then(r => r.json()).then(j => {
-    const ps = Object.values(j.query?.pages || {}).map(p => { const i = p.imageinfo?.[0]; if (!i?.thumburl || !/\.(jpe?g|png)$/i.test(i.url || "")) return null; const m = i.extmetadata || {};
+    const ps = Object.values(j.query?.pages || {}).map(p => { const i = p.imageinfo?.[0]; if (!i?.thumburl || !/\.(jpe?g|png)$/i.test(p.title || "")) return null; const m = i.extmetadata || {};
       return { src: i.thumburl, page: i.descriptionurl, by: strip(m.Artist?.value).slice(0, 60), lic: strip(m.LicenseShortName?.value), what: strip(m.ImageDescription?.value).slice(0, 90) || p.title.replace(/^File:|\.[a-z]+$/gi, "") }; }).filter(Boolean);
     res.photos = ps.slice(0, 6); }).catch(() => { res.photos = old?.photos; });
   const wiki = fetch(`https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=geosearch&ggscoord=${la}|${lo}&ggsradius=8000&ggslimit=6&prop=extracts|info&exintro=1&explaintext=1&exsentences=2&inprop=url`).then(r => r.json()).then(j => {
