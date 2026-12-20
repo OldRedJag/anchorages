@@ -49,9 +49,9 @@ const rank = r => (r.a.noAnchor || (CAU[r.a.cau]?.lvl === 3) ? 3 : r.v.k === "ok
 
 // ---- map
 const map = L.map("map", { zoomControl: true, attributionControl: true, worldCopyJump: false });
-const outline = L.layerGroup().addTo(map);
+map.createPane("low").style.zIndex = 150; const outline = L.layerGroup().addTo(map);
 fetch("coast.json").then(r => r.json()).then(rings => {
-  L.polygon(rings.map(r => r.map(([lo, la]) => [la, lo])), { color: "#8a7a45", weight: 1, fillColor: "#efdfa9", fillOpacity: 1, interactive: false }).addTo(outline);
+  L.polygon(rings.map(r => r.map(([lo, la]) => [la, lo])), { color: "#8a7a45", weight: 1, fillColor: "#efdfa9", fillOpacity: 1, interactive: false, pane: "low" }).addTo(outline);
 }).catch(() => {});
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 17, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
 const ring = L.circle(destPos(), { radius: RANGE * 1852, color: "#b0136e", weight: 2, dashArray: "6 5", fill: false, interactive: false }).addTo(map);
