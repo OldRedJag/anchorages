@@ -62,6 +62,20 @@ select{width:100%;min-height:46px;font-size:16px;padding:8px 10px;border:1px sol
 .wx th:first-child,.wx td:first-child{text-align:start}
 .wx .now{font-size:15px;margin:6px 0}
 .arr{display:inline-block}
+.more h4{margin:14px 0 4px;font-size:16px}
+.mlist{margin:4px 0;padding-inline-start:20px}
+.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin:6px 0}
+.photos figure{margin:0}.photos img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;display:block;background:var(--sea)}
+.photos figcaption{font-size:12px;line-height:1.3;margin-top:3px}
+.itin{padding-block:28px 0}.itin h2{font-size:26px;margin-bottom:8px}
+.itset{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+.itset input{min-height:46px;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);width:11em}
+#itlist{list-style:none;margin:12px 0;padding:0}
+#itlist .stop{border:1px solid var(--line);border-radius:12px;padding:8px 12px;background:var(--bg)}
+#itlist .leg{color:var(--mut);font-size:14px;padding:6px 12px}
+#itlist .sh{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+#itlist .ctl2 button,#itlist .sh>span>button{min-width:40px;min-height:40px;border:1px solid var(--line);border-radius:20px;background:var(--card);cursor:pointer;font-weight:600}
+#itlist .night{font-size:14px;padding:3px 0;border-top:1px dashed var(--line)}
 .info{padding-block:28px 40px}
 .info h2{font-size:26px;margin-bottom:8px}
 .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
@@ -72,7 +86,14 @@ select{width:100%;min-height:46px;font-size:16px;padding:8px 10px;border:1px sol
 #v3d.on{display:flex}
 #v3d header{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line)}
 #v3d h2{font-size:20px;flex:1}
-#v3d canvas{flex:1;display:block;width:100%;touch-action:none}
+#v3dwrap{flex:1;position:relative;overflow:hidden}
+#v3d canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#v3dlab{position:absolute;inset:0;pointer-events:none}
+#v3dlab button{position:absolute;left:0;top:0;pointer-events:auto;font:600 13px system-ui,sans-serif;padding:4px 9px;min-height:28px;border-radius:14px;border:1px solid var(--line);background:color-mix(in srgb,var(--card) 88%,transparent);color:var(--ink);white-space:nowrap;cursor:pointer}
+#v3dlab button.sel{background:var(--mag);color:var(--onmag);border-color:var(--mag)}
+#v3dpick{position:absolute;left:10px;right:10px;bottom:10px;max-height:45%;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px;box-shadow:0 6px 20px #0003}
+#v3dpick .pk{padding:6px 0;border-bottom:1px solid var(--line)}
+#v3dpick .pk b{margin-inline-end:8px}
 #v3dmsg{position:absolute;top:70px;left:12px;right:12px;font-size:14px;color:var(--mut)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -103,6 +124,17 @@ select{width:100%;min-height:46px;font-size:16px;padding:8px 10px;border:1px sol
  </section>
 </div>
 
+<section class="wrap itin">
+ <h2>Itinerary</h2>
+ <div class="box">
+  <div class="itset"><div><label for="itstart">First night</label><input type="date" id="itstart"></div><div><label for="itspeed">Average speed (kn)</label><input type="number" id="itspeed" min="1" max="30" step="0.5" inputmode="decimal"></div></div>
+  <ul id="itlist"></ul>
+  <p class="fine" id="itsum"></p>
+  <div class="btns"><button class="btn fill" id="itwx">Check forecast for each night</button><button class="btn" id="itgpx">Save route for Navionics</button><button class="btn" id="itclear">Clear itinerary</button></div>
+  <p class="fine">Forecasts reach about 16 days ahead; swell about 8. The shelter check compares each night's average wind with the bay's shelter notes. Your itinerary is kept on this phone only.</p>
+ </div>
+</section>
+
 <section class="wrap info">
  <h2>Before you go</h2>
  <div class="grid">
@@ -122,14 +154,15 @@ select{width:100%;min-height:46px;font-size:16px;padding:8px 10px;border:1px sol
     <li>DOC pages for Kawau Island and the Mokohinau Islands; Rotoroa Island Trust; Boating NZ.</li>
     <li>Other Hauraki Gulf notes are estimates, marked on each bay. All positions are approximate.</li>
    </ul>
-   <p class="fine">Map © OpenStreetMap contributors. Elevation: Mapzen Terrain Tiles (AWS Open Data). Weather data by <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0). Outline: Natural Earth.</p></div>
+   <p class="fine">Map © OpenStreetMap contributors. Elevation: Mapzen Terrain Tiles (AWS Open Data). Weather data by <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0). Photos: Wikimedia Commons contributors, credited on each photo. Area notes: Wikipedia. Outline: Natural Earth.</p></div>
  </div>
 </section>
 
 <div id="v3d" role="dialog" aria-modal="true" aria-labelledby="v3dt">
  <header><h2 id="v3dt">3D view</h2><button class="btn" id="v3dclose">Close</button></header>
  <p id="v3dmsg"></p>
- <canvas id="v3dc"></canvas>
+ <div id="v3dwrap"><canvas id="v3dc"></canvas><div id="v3dlab"></div></div>
+ <div id="v3dpick" hidden></div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>

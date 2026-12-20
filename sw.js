@@ -1,6 +1,6 @@
 // Offline cache for the anchorage planner.
 // App files: cached on install. Map and elevation tiles: kept as you view them. Forecasts: network first, saved copy when offline.
-const V = "anchor-v1";
+const V = "anchor-v2";
 const APP = ["./", "index.html", "app.js", "data.js", "coast.json", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 const LIBS = ["https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js", "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css", "https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js", "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(V).then(c => c.addAll(APP).then(() => Promise.all(LIBS.map(u => fetch(u).then(r => c.put(u, r)).catch(() => {}))))).then(() => self.skipWaiting())); });
@@ -9,7 +9,7 @@ async function trim(cache, max) { const ks = await cache.keys(); for (let i = 0;
 self.addEventListener("fetch", e => {
   const u = new URL(e.request.url);
   if (e.request.method !== "GET") return;
-  if (u.hostname === "tile.openstreetmap.org" || u.hostname.endsWith("elevation-tiles-prod") || u.pathname.includes("/elevation-tiles-prod/")) {
+  if (u.hostname === "upload.wikimedia.org" || u.hostname === "tile.openstreetmap.org" || u.hostname.endsWith("elevation-tiles-prod") || u.pathname.includes("/elevation-tiles-prod/")) {
     e.respondWith(caches.open("anchor-tiles").then(async c => { const hit = await c.match(e.request); if (hit) return hit;
       const r = await fetch(e.request); if (r.ok || r.type === "opaque") { c.put(e.request, r.clone()); trim(c, 4000); } return r; }));
     return;
